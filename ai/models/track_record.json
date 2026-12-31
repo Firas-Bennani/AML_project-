@@ -1,0 +1,30 @@
+{
+ "period": "validation",
+ "levels": [
+  {
+   "from": 0.99,
+   "payments": 1260,
+   "laundering": 1259
+  },
+  {
+   "from": 0.9,
+   "payments": 68,
+   "laundering": 67
+  },
+  {
+   "from": 0.5,
+   "payments": 51,
+   "laundering": 41
+  },
+  {
+   "from": 0.2212195247411728,
+   "payments": 22,
+   "laundering": 17
+  },
+  {
+   "from": 0.0,
+   "payments": 1424327,
+   "laundering": 28
+  }
+ ]
+}

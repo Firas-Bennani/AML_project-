@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+from app.audit import verify_chain
 from app.database import get_db
 from app.models.audit_log import AuditLog
 from app.models.user import User, UserRole
@@ -25,6 +26,15 @@ def get_all_logs(
         .all()
     )
     return logs
+
+
+@router.get("/verify")
+def verify_logs(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(required_role([UserRole.ADMIN, UserRole.AUDITOR])),
+):
+    """Recompute the whole chain; tells which entry was altered, if any."""
+    return verify_chain(db)
 
 
 @router.get("/my", response_model=list[AuditLogOut])

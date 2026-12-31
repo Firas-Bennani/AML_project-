@@ -1,7 +1,10 @@
-from pydantic import BaseModel, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from datetime import datetime
-from typing import Optional
+from typing import List, Literal, Optional
 from app.models.transaction import TransactionType, TransactionStatus
+
+# Currencies the AI service can convert (ai/detector/fx.py).
+CURRENCIES = {"TND", "EUR", "USD", "GBP", "JPY", "CHF", "AED", "TRY", "MAD", "INR", "PKR", "NGN", "MXN", "ALL"}
 
 
 class TransactionCreate(BaseModel):
@@ -19,6 +22,13 @@ class TransactionCreate(BaseModel):
     amount: float
     currency: str = "TND"
     type: TransactionType
+    # Optional context. Left empty, the model treats it as unknown.
+    received_currency: Optional[str] = None
+    payment_method: Optional[Literal["ACH", "CASH_DEPOSIT", "CASH_WITHDRAWAL", "CHEQUE",
+                                     "CREDIT_CARD", "CROSS_BORDER", "DEBIT_CARD"]] = None
+    sender_country: Optional[str] = Field(None, pattern="^[A-Z]{2}$")
+    receiver_country: Optional[str] = Field(None, pattern="^[A-Z]{2}$")
+    reference: Optional[str] = Field(None, max_length=140)
 
     @field_validator("amount")
     def amount_must_be_positive(cls, value):
@@ -26,17 +36,12 @@ class TransactionCreate(BaseModel):
             raise ValueError("Amount must be greater than zero")
         return value
 
-    @field_validator("currency")
+    @field_validator("currency", "received_currency")
     def currency_must_be_valid(cls, value):
-        allowed = [
-            "TND",
-            "EUR",
-            "USD",
-            "GBP",
-            "JPY",
-        ]  # we can add other currencies if we want
-        if value.upper() not in allowed:
-            raise ValueError(f"Currency must be one of:{allowed}")
+        if value is None:
+            return None
+        if value.upper() not in CURRENCIES:
+            raise ValueError(f"Currency must be one of: {sorted(CURRENCIES)}")
         return value.upper()
 
 
@@ -54,6 +59,14 @@ class TransactionOut(BaseModel):
     smurfing_score: Optional[float] = None
     structuring_score: Optional[float] = None
     layering_score: Optional[float] = None
+    received_currency: Optional[str] = None
+    payment_method: Optional[str] = None
+    sender_country: Optional[str] = None
+    receiver_country: Optional[str] = None
+    reference: Optional[str] = None
+    risk_reasons: Optional[List[dict]] = None
+    rule_hits: Optional[List[str]] = None
+    model_version: Optional[str] = None
     reviewed_by: Optional[str]
     created_at: datetime
 

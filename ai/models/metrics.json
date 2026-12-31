@@ -1,0 +1,224 @@
+{
+ "dataset": "SAML-D (synthetic), 9,504,852 transactions",
+ "split": {
+  "train": [
+   "2022-11-06",
+   "2023-05-18"
+  ],
+  "validation": [
+   "2023-05-18",
+   "2023-07-05"
+  ],
+  "test": [
+   "2023-07-05",
+   "2023-08-23"
+  ]
+ },
+ "test": {
+  "n": 1425728,
+  "positives": 1697,
+  "base_rate": 0.001190269111639808,
+  "pr_auc": 0.9946785747288118,
+  "precision_at_100": 1.0,
+  "recall_at_100": 0.05892751915144372,
+  "precision_at_1000": 1.0,
+  "recall_at_1000": 0.5892751915144372,
+  "threshold": 0.2212195247411728,
+  "alerts": 1682,
+  "true_alerts": 1664,
+  "precision": 0.9892984542211652,
+  "recall": 0.9805539186800236,
+  "f1": 0.9849067771530038
+ },
+ "test_accounts_never_seen_laundering": {
+  "n": 1272554,
+  "positives": 835,
+  "base_rate": 0.0006561607601720635,
+  "pr_auc": 0.990828746760265,
+  "precision_at_100": 1.0,
+  "recall_at_100": 0.11976047904191617,
+  "precision_at_1000": 0.823,
+  "recall_at_1000": 0.98562874251497,
+  "threshold": 0.2212195247411728,
+  "alerts": 823,
+  "true_alerts": 810,
+  "precision": 0.9842041312272175,
+  "recall": 0.9700598802395209,
+  "f1": 0.97708082026538
+ },
+ "baseline_amount_only": {
+  "n": 1425728,
+  "positives": 1697,
+  "base_rate": 0.001190269111639808,
+  "pr_auc": 0.005557852723603322,
+  "precision_at_100": 0.07,
+  "recall_at_100": 0.0041249263406010605,
+  "precision_at_1000": 0.012,
+  "recall_at_1000": 0.007071302298173247
+ },
+ "baseline_xgboost_without_history": {
+  "n": 1425728,
+  "positives": 1697,
+  "base_rate": 0.001190269111639808,
+  "pr_auc": 0.10476674852252313,
+  "precision_at_100": 1.0,
+  "recall_at_100": 0.05892751915144372,
+  "precision_at_1000": 0.183,
+  "recall_at_1000": 0.10783736004714202,
+  "threshold": 0.6143549084663391,
+  "alerts": 137,
+  "true_alerts": 137,
+  "precision": 1.0,
+  "recall": 0.0807307012374779,
+  "f1": 0.1494002181025082
+ },
+ "recall_by_pattern": {
+  "Behavioural_Change_1": {
+   "n": 62,
+   "recall": 0.968
+  },
+  "Behavioural_Change_2": {
+   "n": 62,
+   "recall": 0.984
+  },
+  "Bipartite": {
+   "n": 26,
+   "recall": 0.962
+  },
+  "Cash_Withdrawal": {
+   "n": 241,
+   "recall": 0.996
+  },
+  "Cycle": {
+   "n": 49,
+   "recall": 0.98
+  },
+  "Deposit-Send": {
+   "n": 163,
+   "recall": 0.969
+  },
+  "Fan_In": {
+   "n": 36,
+   "recall": 0.944
+  },
+  "Fan_Out": {
+   "n": 58,
+   "recall": 0.948
+  },
+  "Gather-Scatter": {
+   "n": 82,
+   "recall": 0.976
+  },
+  "Layered_Fan_In": {
+   "n": 88,
+   "recall": 0.989
+  },
+  "Layered_Fan_Out": {
+   "n": 100,
+   "recall": 0.94
+  },
+  "Over-Invoicing": {
+   "n": 7,
+   "recall": 1.0
+  },
+  "Scatter-Gather": {
+   "n": 46,
+   "recall": 0.978
+  },
+  "Single_large": {
+   "n": 34,
+   "recall": 0.912
+  },
+  "Smurfing": {
+   "n": 152,
+   "recall": 0.993
+  },
+  "Stacked Bipartite": {
+   "n": 128,
+   "recall": 0.977
+  },
+  "Structuring": {
+   "n": 363,
+   "recall": 1.0
+  }
+ },
+ "typology": {
+  "macro_f1": 0.8275338078985719,
+  "accuracy": 0.8302887448438421,
+  "labels": [
+   "structuring",
+   "smurfing",
+   "layering",
+   "other"
+  ],
+  "confusion": [
+   [
+    695,
+    31,
+    41,
+    0
+   ],
+   [
+    30,
+    213,
+    131,
+    0
+   ],
+   [
+    24,
+    24,
+    343,
+    0
+   ],
+   [
+    0,
+    0,
+    7,
+    158
+   ]
+  ]
+ },
+ "top_features": [
+  [
+   "receiver_in_count",
+   3406.3
+  ],
+  [
+   "receiver_in_gap_h",
+   1979.3
+  ],
+  [
+   "sender_out_gap_h",
+   880.1
+  ],
+  [
+   "receiver_out_gap_h",
+   336.0
+  ],
+  [
+   "pair_count",
+   325.8
+  ],
+  [
+   "sender_out_mean",
+   229.8
+  ],
+  [
+   "pair_gap_h",
+   220.9
+  ],
+  [
+   "sender_out_count",
+   96.2
+  ],
+  [
+   "sender_out_sum",
+   89.6
+  ],
+  [
+   "sender_out_counterparties",
+   77.0
+  ]
+ ],
+ "train_seconds": 397
+}

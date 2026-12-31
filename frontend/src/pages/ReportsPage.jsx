@@ -10,6 +10,7 @@ import {
   downloadSARPdf,
 } from '../api/reportsApi';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts';
+import { formatRisk } from '../utils/risk';
 
 // ── Helpers ───────────────────────────────────────────────────
 function formatDate(iso) {
@@ -477,7 +478,7 @@ function MissedFlagsTab() {
                 <div>
                   <p className="text-gray-500 mb-0.5">Risk Score</p>
                   <p className="text-red-400 font-semibold">
-                    {(flag.risk_score * 100).toFixed(0)}%
+                    {formatRisk(flag.risk_score)}
                   </p>
                 </div>
                 <div>
@@ -515,7 +516,7 @@ function MissedFlagsTab() {
   );
 }
 
-// ── Tab 4 — SAR Reports (Bug #4) ──────────────────────────────
+// ── Tab 4 — SAR Reports ──────────────────────────────
 function SARTab() {
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(0);
@@ -569,10 +570,17 @@ function SARTab() {
     }
   };
 
-  const handleMarkSubmitted = async (alertId) => {
+  // A draft is validated first, then submitted: the API refuses to skip a step.
+  const nextStep = (status) =>
+    ({ DRAFT: ['VALIDATED', 'Validate'], VALIDATED: ['SUBMITTED', 'Mark Submitted'] })[status] || [
+      null,
+      'Submitted',
+    ];
+
+  const handleAdvance = async (alertId, status) => {
     setBusyId(alertId);
     try {
-      await updateSARStatus(alertId, 'SUBMITTED');
+      await updateSARStatus(alertId, nextStep(status)[0]);
       await fetchList();
       if (detail && detail.alert_id === alertId) {
         const fresh = await getSARDetail(alertId);
@@ -615,8 +623,8 @@ function SARTab() {
   return (
     <div>
       <SectionHeader
-        title="SAR Reports"
-        sub="Suspicious Activity Reports drafted by the investigation agent. Download as PDF or mark submitted to the FIU once filed."
+        title="Case Drafts"
+        sub="Draft case notes built from measured facts. An analyst validates each draft before it can be marked as submitted."
       />
 
       <div className="flex flex-wrap items-center gap-3 mb-6">
@@ -659,7 +667,7 @@ function SARTab() {
         <Spinner />
       ) : items.length === 0 ? (
         <div className="text-center py-16 border border-gray-800 rounded-xl">
-          <p className="text-gray-500 text-sm">No SAR reports for this filter.</p>
+          <p className="text-gray-500 text-sm">No case draft for this filter.</p>
         </div>
       ) : (
         <div className="overflow-x-auto border border-gray-800 rounded-xl">
@@ -695,7 +703,7 @@ function SARTab() {
                   </td>
                   <td className="px-4 py-3">
                     <span className="text-red-400 font-semibold">
-                      {(sar.risk_score * 100).toFixed(0)}%
+                      {formatRisk(sar.risk_score)}
                     </span>
                   </td>
                   <td className="px-4 py-3">
@@ -723,13 +731,13 @@ function SARTab() {
                         PDF
                       </button>
                       <button
-                        onClick={() => handleMarkSubmitted(sar.alert_id)}
+                        onClick={() => handleAdvance(sar.alert_id, sar.sar_status)}
                         disabled={
                           busyId === sar.alert_id || sar.sar_status === 'SUBMITTED'
                         }
                         className="px-2 py-1 bg-green-500/10 border border-green-500/30 hover:bg-green-500/20 rounded-md text-green-400 disabled:opacity-40"
                       >
-                        Mark Submitted
+                        {nextStep(sar.sar_status)[1]}
                       </button>
                     </div>
                   </td>
@@ -775,7 +783,7 @@ function SARTab() {
           >
             <div className="sticky top-0 bg-gray-950 border-b border-gray-800 px-6 py-4 flex items-center justify-between">
               <div>
-                <h3 className="text-white font-semibold">SAR Detail</h3>
+                <h3 className="text-white font-semibold">Case Draft</h3>
                 <p className="text-gray-500 text-xs">{detail.alert_id}</p>
               </div>
               <button
@@ -798,7 +806,7 @@ function SARTab() {
                 </section>
                 <section>
                   <h4 className="text-xs uppercase text-gray-500 tracking-widest mb-2">
-                    Suspect
+                    Sender
                   </h4>
                   <p className="text-gray-200">
                     {detail.suspect_name || '—'}{' '}
@@ -813,7 +821,7 @@ function SARTab() {
                 </section>
                 <section>
                   <h4 className="text-xs uppercase text-gray-500 tracking-widest mb-2">
-                    Suspicious Activity
+                    Transaction
                   </h4>
                   <p className="text-gray-300">
                     {detail.amount != null
@@ -822,11 +830,11 @@ function SARTab() {
                     · {detail.transaction_type || '—'}
                   </p>
                   <p className="text-gray-500 text-xs">
-                    Risk score: {(detail.risk_score * 100).toFixed(0)}% · Typologies:{' '}
+                    Risk score: {formatRisk(detail.risk_score)} · Typologies:{' '}
                     {detail.typologies?.join(', ') || '—'}
                   </p>
                   <p className="text-gray-500 text-xs">
-                    Rule hits: {detail.rule_hits?.join(', ') || '—'}
+                    Indicators: {detail.rule_hits?.join(', ') || '—'}
                   </p>
                 </section>
                 <section>
@@ -853,11 +861,11 @@ function SARTab() {
                     Download PDF
                   </button>
                   <button
-                    onClick={() => handleMarkSubmitted(detail.alert_id)}
+                    onClick={() => handleAdvance(detail.alert_id, detail.sar_status)}
                     disabled={detail.sar_status === 'SUBMITTED'}
                     className="px-4 py-2 bg-green-500/10 border border-green-500/30 hover:bg-green-500/20 rounded-lg text-xs text-green-400 disabled:opacity-40"
                   >
-                    Mark Submitted
+                    {nextStep(detail.sar_status)[1]}
                   </button>
                 </section>
               </div>
@@ -892,30 +900,15 @@ function ErrorBox({ message }) {
 // ── Main Reports Page ─────────────────────────────────────────
 function ReportsPage() {
   const { user } = useAuthStore();
-  const canAccess = user?.role === 'ADMIN' || user?.role === 'AUDITOR';
-  const [activeTab, setActiveTab] = useState('summary');
-
-  // Access denied for analysts
-  if (!canAccess) {
-    return (
-      <div className="min-h-screen bg-gray-950 flex items-center justify-center">
-        <div className="bg-gray-900 border border-gray-800 rounded-2xl p-10 text-center max-w-md">
-          <p className="text-3xl mb-4">🔒</p>
-          <h2 className="text-white font-semibold text-lg mb-2">Access Restricted</h2>
-          <p className="text-gray-500 text-sm">
-            Reports are only available to Admin and Auditor roles.
-          </p>
-        </div>
-      </div>
-    );
-  }
+  const isPrivileged = user?.role === 'ADMIN' || user?.role === 'AUDITOR';
+  const [activeTab, setActiveTab] = useState(isPrivileged ? 'summary' : 'sar');
 
   const tabs = [
     { key: 'summary', label: 'Activity Summary' },
     { key: 'analysts', label: 'Analyst Performance' },
     { key: 'missed', label: 'Missed Flags' },
-    { key: 'sar', label: 'SAR Reports' },
-  ];
+    { key: 'sar', label: 'Case Drafts' },
+  ].filter((tab) => isPrivileged || tab.key === 'sar'); // analysts only work on drafts
 
   return (
     <div className="min-h-screen bg-gray-950 text-white">

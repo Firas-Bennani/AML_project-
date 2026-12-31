@@ -1,107 +1,45 @@
-"""
-backend/app/services/ai_client.py
-==================================
-Async httpx client for the AI microservice.
-
-Behaviour:
-  • /detect       → 10s timeout, 2x retries with exponential backoff
-  • /investigate  → 60s timeout, 2x retries with exponential backoff
-  • /healthz      → 2s timeout, no retries
-
-If BACKEND_AI_BASE_URL is unset OR the AI service is unreachable, callers
-can fall back to the local risk_scorer stub by catching AIServiceUnavailable.
-"""
+"""HTTP client of the AI service, with retries on network errors and 5xx."""
 from __future__ import annotations
 
-import logging
 import os
-from typing import Optional
 
 import httpx
-from tenacity import (
-    AsyncRetrying,
-    RetryError,
-    retry_if_exception_type,
-    stop_after_attempt,
-    wait_exponential,
-)
+from tenacity import AsyncRetrying, retry_if_exception_type, stop_after_attempt, wait_exponential
 
-from app.schemas.ai import (
-    DetectRequest,
-    DetectResponse,
-    HealthResponse,
-    InvestigateRequest,
-    InvestigateResponse,
-)
+from app.schemas.ai import DraftResponse, ScoreRequest, ScoreResponse
 
-logger = logging.getLogger("backend.ai_client")
-
-AI_BASE_URL: Optional[str] = os.getenv("BACKEND_AI_BASE_URL")
-DETECT_TIMEOUT = float(os.getenv("BACKEND_AI_DETECT_TIMEOUT_SECONDS", "10"))
-INVESTIGATE_TIMEOUT = float(os.getenv("BACKEND_AI_INVESTIGATE_TIMEOUT_SECONDS", "60"))
+BASE_URL = os.getenv("BACKEND_AI_BASE_URL", "http://localhost:8001")
+TIMEOUT = float(os.getenv("BACKEND_AI_TIMEOUT_SECONDS", "10"))
 
 
 class AIServiceUnavailable(Exception):
-    """Raised when the AI service cannot be reached or returns 5xx after retries."""
+    """No answer after retries. The caller keeps the transaction PENDING."""
 
 
-def _retry_policy() -> AsyncRetrying:
-    return AsyncRetrying(
-        stop=stop_after_attempt(3),  # initial + 2 retries
-        wait=wait_exponential(multiplier=0.5, min=0.5, max=4.0),
-        retry=retry_if_exception_type(
-            (httpx.TransportError, httpx.HTTPStatusError, httpx.TimeoutException)
-        ),
-        reraise=True,
-    )
+class _ServerError(Exception):
+    pass
 
 
-def _ensure_configured() -> str:
-    if not AI_BASE_URL:
-        raise AIServiceUnavailable("BACKEND_AI_BASE_URL is not configured")
-    return AI_BASE_URL
-
-
-async def detect(req: DetectRequest) -> DetectResponse:
-    base = _ensure_configured()
+async def _post(path: str, req: ScoreRequest) -> dict:
     try:
-        async for attempt in _retry_policy():
+        async for attempt in AsyncRetrying(
+            stop=stop_after_attempt(3), wait=wait_exponential(multiplier=0.3, max=2), reraise=True,
+            retry=retry_if_exception_type((httpx.TransportError, _ServerError)),
+        ):
             with attempt:
-                async with httpx.AsyncClient(timeout=DETECT_TIMEOUT) as client:
-                    resp = await client.post(f"{base}/detect", json=req.model_dump())
-                    resp.raise_for_status()
-                    return DetectResponse(**resp.json())
-    except (RetryError, httpx.HTTPError) as exc:
-        logger.warning("AI /detect failed: %s", exc)
-        raise AIServiceUnavailable(str(exc)) from exc
-    raise AIServiceUnavailable("retry policy exited without producing a response")
+                async with httpx.AsyncClient(timeout=TIMEOUT) as client:
+                    r = await client.post(BASE_URL + path, json=req.model_dump(mode="json"))
+                if r.status_code >= 500:
+                    raise _ServerError(f"{path}: HTTP {r.status_code}")
+                r.raise_for_status()      # a 4xx is our bug: surface it, do not retry
+                return r.json()
+    except (httpx.TransportError, _ServerError) as exc:
+        raise AIServiceUnavailable(str(exc) or type(exc).__name__) from exc
 
 
-async def investigate(req: InvestigateRequest) -> InvestigateResponse:
-    base = _ensure_configured()
-    try:
-        async for attempt in _retry_policy():
-            with attempt:
-                async with httpx.AsyncClient(timeout=INVESTIGATE_TIMEOUT) as client:
-                    resp = await client.post(
-                        f"{base}/investigate", json=req.model_dump()
-                    )
-                    resp.raise_for_status()
-                    return InvestigateResponse(**resp.json())
-    except (RetryError, httpx.HTTPError) as exc:
-        logger.warning("AI /investigate failed: %s", exc)
-        raise AIServiceUnavailable(str(exc)) from exc
-    raise AIServiceUnavailable("retry policy exited without producing a response")
+async def score(req: ScoreRequest) -> ScoreResponse:
+    return ScoreResponse(**await _post("/score", req))
 
 
-async def healthz() -> Optional[HealthResponse]:
-    if not AI_BASE_URL:
-        return None
-    try:
-        async with httpx.AsyncClient(timeout=2.0) as client:
-            resp = await client.get(f"{AI_BASE_URL}/healthz")
-            if resp.status_code == 200:
-                return HealthResponse(**resp.json())
-    except httpx.HTTPError:
-        return None
-    return None
+async def draft(req: ScoreRequest) -> DraftResponse:
+    return DraftResponse(**await _post("/draft", req))

@@ -1,29 +1,24 @@
 import js from '@eslint/js';
 import globals from 'globals';
+import react from 'eslint-plugin-react';
 import reactHooks from 'eslint-plugin-react-hooks';
-import reactRefresh from 'eslint-plugin-react-refresh';
+import { defineConfig, globalIgnores } from 'eslint/config';
 
-export default [
-  { ignores: ['dist'] },
+export default defineConfig([
+  globalIgnores(['dist']),
+  js.configs.recommended,
+  reactHooks.configs.flat.recommended,
   {
     files: ['**/*.{js,jsx}'],
+    plugins: { react },
     languageOptions: {
-      ecmaVersion: 2020,
-      sourceType: 'module',
-      ecmaFeatures: {
-        jsx: true,
-      },
-      globals: globals.browser,
-    },
-    plugins: {
-      'react-hooks': reactHooks,
-      'react-refresh': reactRefresh,
+      globals: { ...globals.browser, ...globals.node },
+      parserOptions: { ecmaFeatures: { jsx: true }, sourceType: 'module' },
     },
     rules: {
-      ...reactHooks.configs.recommended.rules,
-      'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
-      'no-unused-vars': 'warn', // warns when you declare a variable and never use it
-      'no-console': 'warn', // reminds you to remove console.log before a demo
+      'react/jsx-uses-vars': 'error',
+      // Pages load their data in an effect: accepted here, no data library.
+      'react-hooks/set-state-in-effect': 'off',
     },
   },
-];
+]);

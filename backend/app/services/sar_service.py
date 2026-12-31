@@ -1,26 +1,10 @@
-"""
-backend/app/services/sar_service.py
-=====================================
-Bug #4 helper layer for the SAR Reports tab.
-
-Responsibilities:
-  * Build the list payload (alert join transaction) for ``GET /reports/sar``.
-  * Build the detail payload for ``GET /reports/sar/{id}``.
-  * Render the SAR as a PDF (FinCEN/TRACFIN-aligned structure) for
-    ``GET /reports/sar/{id}/pdf``. Uses reportlab so it ships with no
-    system-level dependency.
-
-The SAR storage lives on the Alert row itself (``sar_en``, ``sar_fr``,
-``verdict``, ``rule_hits``, ``sar_status``, ``sar_generated_at``,
-``sar_submitted_at``). We deliberately don't introduce a separate
-``sar_reports`` table — every SAR is 1:1 with an Alert, and the LangGraph
-investigation agent already targets the alert row.
-"""
+"""List, detail and PDF of case-note drafts (stored on the alert row)."""
 from __future__ import annotations
 
 import io
 import logging
 from typing import Optional
+from xml.sax.saxutils import escape
 
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
@@ -30,31 +14,29 @@ from app.models.transaction import Transaction
 
 logger = logging.getLogger("backend.sar")
 
-REPORTING_INSTITUTION = "AML Compliance Dept."
-JURISDICTION = "FR (TRACFIN) / TN (CTAF)"
+REPORTING_INSTITUTION = "Demo institution"
+JURISDICTION = "Not set - internal draft"
 
-_TYP_THRESHOLD = 0.4  # mirror investigation/nodes/report.py
+
+def _when(iso: str | None) -> str:
+    return iso[:16].replace("T", " ") if iso else "—"
+
+
+def _risk(score: float) -> str:
+    """A model is never certain: no "100%"."""
+    return ">99.9%" if score > 0.9995 else f"{score:.1%}"
 
 
 def _typology_list(tx: Optional[Transaction]) -> list[str]:
-    if tx is None:
+    """The pattern(s) carrying at least a third of the risk."""
+    if tx is None or not tx.risk_score:
         return []
-    out: list[str] = []
-    if tx.smurfing_score is not None and tx.smurfing_score >= _TYP_THRESHOLD:
-        out.append("smurfing")
-    if tx.structuring_score is not None and tx.structuring_score >= _TYP_THRESHOLD:
-        out.append("structuring")
-    if tx.layering_score is not None and tx.layering_score >= _TYP_THRESHOLD:
-        out.append("layering")
-    return out
+    parts = {"smurfing": tx.smurfing_score, "structuring": tx.structuring_score, "layering": tx.layering_score}
+    return [k for k, v in parts.items() if v is not None and v / tx.risk_score >= 1 / 3]
 
 
 def _sar_status(alert: Alert) -> str:
-    if alert.sar_status is not None:
-        return alert.sar_status.value
-    # Pre-bug-#4 rows never had sar_status set; if the narrative exists, call
-    # it a DRAFT so the UI surfaces it instead of hiding it.
-    return SARStatus.DRAFT.value if alert.sar_en else SARStatus.DRAFT.value
+    return alert.sar_status.value if alert.sar_status is not None else SARStatus.DRAFT.value
 
 
 def list_sar_reports(
@@ -168,7 +150,7 @@ def get_sar_detail(db: Session, alert_id: str) -> Optional[dict]:
 def render_sar_pdf(db: Session, alert_id: str) -> Optional[bytes]:
     """Render a SAR as a PDF byte stream.
 
-    Mirrors the FinCEN Form 111 / TRACFIN CERFA 10534 four-part structure:
+    Internal working document, not an official regulator form:
       I.   Reporting institution
       II.  Subject (suspect) information
       III. Suspicious activity (amount, currency, type, dates, typologies)
@@ -209,12 +191,12 @@ def render_sar_pdf(db: Session, alert_id: str) -> Optional[bytes]:
     )
 
     story: list = []
-    story.append(Paragraph("Suspicious Activity Report (SAR)", h1))
+    story.append(Paragraph("Draft case note (not a filed report)", h1))
     story.append(
         Paragraph(
             f"<b>Alert ID:</b> {detail['alert_id']} &nbsp;&nbsp; "
             f"<b>Status:</b> {detail['sar_status']} &nbsp;&nbsp; "
-            f"<b>Verdict:</b> {detail.get('verdict') or '—'}",
+            f"<b>Recommendation:</b> {detail.get('verdict') or '—'}",
             body,
         )
     )
@@ -226,40 +208,37 @@ def render_sar_pdf(db: Session, alert_id: str) -> Optional[bytes]:
         [
             ["Institution", detail["reporting_institution"]],
             ["Jurisdiction", detail["jurisdiction"]],
-            ["Generated", detail.get("generated_at") or "—"],
-            ["Submitted", detail.get("submitted_at") or "—"],
+            ["Generated", _when(detail.get("generated_at"))],
+            ["Submitted", _when(detail.get("submitted_at"))],
         ],
         colWidths=[5 * cm, 11 * cm],
     )
-    table_i.setStyle(
-        TableStyle(
-            [
-                ("BOX", (0, 0), (-1, -1), 0.5, colors.grey),
-                ("INNERGRID", (0, 0), (-1, -1), 0.25, colors.lightgrey),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
-            ]
-        )
-    )
+    grid = TableStyle([
+        ("BOX", (0, 0), (-1, -1), 0.5, colors.grey),
+        ("INNERGRID", (0, 0), (-1, -1), 0.25, colors.lightgrey),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+    ])
+    table_i.setStyle(grid)
     story.append(table_i)
     story.append(Spacer(1, 12))
 
     # Part II — Subject
-    story.append(Paragraph("Part II — Subject (Suspect) Information", h2))
+    story.append(Paragraph("Part II — Accounts", h2))
     table_ii = Table(
         [
-            ["Suspect name", detail.get("suspect_name") or "—"],
-            ["Suspect account", detail.get("suspect_account") or "—"],
+            ["Sender name", detail.get("suspect_name") or "—"],
+            ["Sender account", detail.get("suspect_account") or "—"],
             ["Counterparty name", detail.get("counterparty_name") or "—"],
             ["Counterparty account", detail.get("counterparty_account") or "—"],
         ],
         colWidths=[5 * cm, 11 * cm],
     )
-    table_ii.setStyle(table_i.style)
+    table_ii.setStyle(grid)
     story.append(table_ii)
     story.append(Spacer(1, 12))
 
     # Part III — Activity
-    story.append(Paragraph("Part III — Suspicious Activity", h2))
+    story.append(Paragraph("Part III — Transaction", h2))
     table_iii = Table(
         [
             [
@@ -271,8 +250,8 @@ def render_sar_pdf(db: Session, alert_id: str) -> Optional[bytes]:
                 ),
             ],
             ["Type", detail.get("transaction_type") or "—"],
-            ["Transaction date", detail.get("transaction_date") or "—"],
-            ["Risk score (GNN)", f"{detail['risk_score']:.3f}"],
+            ["Transaction date", _when(detail.get("transaction_date"))],
+            ["Risk score (model)", _risk(detail["risk_score"])],
             [
                 "Typology breakdown",
                 (
@@ -283,12 +262,12 @@ def render_sar_pdf(db: Session, alert_id: str) -> Optional[bytes]:
                     else "—"
                 ),
             ],
-            ["Typologies detected", ", ".join(detail["typologies"]) or "—"],
-            ["Rule hits", ", ".join(detail["rule_hits"]) or "—"],
+            ["Closest pattern(s)", ", ".join(detail["typologies"]) or "—"],
+            ["Indicators", Paragraph(", ".join(detail["rule_hits"]) or "—", body)],
         ],
         colWidths=[5 * cm, 11 * cm],
     )
-    table_iii.setStyle(table_i.style)
+    table_iii.setStyle(grid)
     story.append(table_iii)
     story.append(Spacer(1, 12))
 
@@ -296,7 +275,7 @@ def render_sar_pdf(db: Session, alert_id: str) -> Optional[bytes]:
     story.append(Paragraph("Part IV — Narrative (EN)", h2))
     if detail.get("sar_en"):
         for line in detail["sar_en"].splitlines():
-            story.append(Paragraph(line or "&nbsp;", mono))
+            story.append(Paragraph(escape(line) or "&nbsp;", mono))
     else:
         story.append(Paragraph("(SAR narrative not yet generated.)", body))
     story.append(Spacer(1, 12))
@@ -304,14 +283,14 @@ def render_sar_pdf(db: Session, alert_id: str) -> Optional[bytes]:
     story.append(Paragraph("Part IV — Narrative (FR)", h2))
     if detail.get("sar_fr"):
         for line in detail["sar_fr"].splitlines():
-            story.append(Paragraph(line or "&nbsp;", mono))
+            story.append(Paragraph(escape(line) or "&nbsp;", mono))
     else:
         story.append(Paragraph("(Récit non encore généré.)", body))
 
     if detail.get("analyst_notes"):
         story.append(Spacer(1, 12))
         story.append(Paragraph("Analyst notes", h2))
-        story.append(Paragraph(detail["analyst_notes"], body))
+        story.append(Paragraph(escape(detail["analyst_notes"]), body))
 
     doc.build(story)
     return buf.getvalue()

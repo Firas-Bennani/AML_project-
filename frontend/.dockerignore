@@ -1,8 +1,2 @@
-node_modules/
-dist/
-.vite/
-.env
-.env.*
-.git
-.gitignore
-*.log
+node_modules
+dist

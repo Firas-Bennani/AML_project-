@@ -25,8 +25,6 @@ function Sidebar() {
   const { user, logout } = useAuthStore();
   const navigate = useNavigate();
 
-  const isPrivileged = user?.role === 'ADMIN' || user?.role === 'AUDITOR';
-
   const handleLogout = () => {
     logout();
     navigate('/login');
@@ -68,14 +66,12 @@ function Sidebar() {
         <NavItem to="/alerts" icon="🔔" label="Alerts" />
 
         {/* Reports — only visible to ADMIN and AUDITOR */}
-        {isPrivileged && (
-          <>
+        <>
             <p className="text-gray-600 text-xs uppercase tracking-widest px-4 mt-6 mb-3">
               Analytics
             </p>
             <NavItem to="/reports" icon="📈" label="Reports" />
           </>
-        )}
       </nav>
 
       {/* User Info + Logout */}

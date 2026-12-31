@@ -4,6 +4,8 @@ from app.models.user import UserRole
 
 
 class UserCreate(BaseModel):
+    """Used by an administrator; there is no public sign-up."""
+
     name: str
     email: EmailStr
     password: str
@@ -12,7 +14,7 @@ class UserCreate(BaseModel):
     @field_validator("password")
     def pasword_must_be_strong(cls, value):
         if len(value) < 8:
-            raise ValueError("Password must be a least 8 characters.")
+            raise ValueError("Password must be at least 8 characters.")
         if not any(c.isupper() for c in value):
             raise ValueError("Password must contain at least one uppercase letter.")
         if not any(c.isdigit() for c in value):

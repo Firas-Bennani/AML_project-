@@ -1,60 +1,47 @@
 import { useState, useEffect, useCallback } from 'react';
 import { getTransactions } from '../api/transactionsApi';
+import { formatRisk } from '../utils/risk';
 
 // ── Helpers ───────────────────────────────────────────────────
-// Per-typology thresholds — must mirror the AI checkpoint's calibrated values
-// (currently [smurf=0.75, struct=0.80, layer=0.75]). Above threshold = flagged.
-const TYP_THRESHOLDS = { smurfing: 0.75, structuring: 0.80, layering: 0.75 };
-
-function getTypologyBadge(score, threshold) {
+// Share of the risk carried by each laundering pattern. Highlighted only when
+// the transaction is flagged: a pattern means nothing on a normal payment.
+function getTypologyBadge(score, txn) {
   if (score === null || score === undefined) {
     return { label: '—', classes: 'bg-gray-800 text-gray-600' };
   }
-  const above = score >= threshold;
   const label = `${(score * 100).toFixed(0)}%`;
-  return above
+  return txn.status === 'FLAGGED' && score >= txn.risk_score / 3
+    ? { label, classes: 'bg-red-500/10 text-red-400 border border-red-500/20' }
+    : { label, classes: 'bg-gray-800 text-gray-400 border border-gray-700' };
+}
+
+function getRiskBadge(txn) {
+  const score = txn.risk_score;
+  if (score === null || score === undefined) {
+    return { label: '—', classes: 'bg-gray-800 text-gray-600' };
+  }
+  const label = formatRisk(score);
+  return txn.status === 'FLAGGED'
     ? { label, classes: 'bg-red-500/10 text-red-400 border border-red-500/20' }
     : { label, classes: 'bg-green-500/10 text-green-400 border border-green-500/20' };
 }
 
-// 3-tier traffic light against the overall risk_score. Numeric label is
-// shown to one decimal place. Old rows with no score get a neutral "—".
-function getRiskBadge(score) {
-  if (score === null || score === undefined) {
-    return { label: '—', classes: 'bg-gray-800 text-gray-600' };
-  }
-  const label = `${(score * 100).toFixed(1)}%`;
-  if (score < 0.40)
-    return { label, classes: 'bg-green-500/10 text-green-400 border border-green-500/20' };
-  if (score < 0.60)
-    return { label, classes: 'bg-yellow-500/10 text-yellow-400 border border-yellow-500/20' };
-  return { label, classes: 'bg-red-500/10 text-red-400 border border-red-500/20' };
-}
+const STATUS_LABEL = {
+  FLAGGED: 'FLAGGED',
+  SCORED: 'CLEAR',
+  PENDING: 'PENDING',
+  HISTORY: 'HISTORY',
+  WARMING_UP: 'NOT SCORED',
+};
 
-function getDisplayStatus(txn) {
-  // WARMING_UP wins (account has < 3 prior txs → score not reliable).
-  if (txn.status === 'WARMING_UP') return 'WARMING UP';
-  // If we have typology data, derive from per-typology thresholds.
-  const sm = txn.smurfing_score, st = txn.structuring_score, la = txn.layering_score;
-  if (sm !== null && sm !== undefined) {
-    const flagged =
-      sm >= TYP_THRESHOLDS.smurfing
-      || st >= TYP_THRESHOLDS.structuring
-      || la >= TYP_THRESHOLDS.layering;
-    return flagged ? 'FLAGGED' : 'CLEAN';
-  }
-  // Older rows with no typology — fall back to backend's coarse status.
-  return txn.status === 'FLAGGED' ? 'FLAGGED' : 'CLEAN';
-}
-
-function getStatusStyle(displayStatus) {
-  switch (displayStatus) {
+function getStatusStyle(status) {
+  switch (status) {
     case 'FLAGGED':
       return 'bg-red-500/10 text-red-400 border border-red-500/20';
-    case 'WARMING UP':
-      return 'bg-yellow-500/10 text-yellow-400 border border-yellow-500/20';
-    case 'CLEAN':
+    case 'SCORED':
       return 'bg-green-500/10 text-green-400 border border-green-500/20';
+    case 'PENDING':
+      return 'bg-yellow-500/10 text-yellow-400 border border-yellow-500/20';
     default:
       return 'bg-gray-500/10 text-gray-400 border border-gray-500/20';
   }
@@ -97,10 +84,17 @@ function formatAmount(amount, currency) {
 // ── Transaction Detail Drawer ─────────────────────────────────
 function DetailDrawer({ transaction, onClose }) {
   if (!transaction) return null;
-  const sm = getTypologyBadge(transaction.smurfing_score,    TYP_THRESHOLDS.smurfing);
-  const st = getTypologyBadge(transaction.structuring_score, TYP_THRESHOLDS.structuring);
-  const la = getTypologyBadge(transaction.layering_score,    TYP_THRESHOLDS.layering);
-  const displayStatus = getDisplayStatus(transaction);
+  const sm = getTypologyBadge(transaction.smurfing_score, transaction);
+  const st = getTypologyBadge(transaction.structuring_score, transaction);
+  const la = getTypologyBadge(transaction.layering_score, transaction);
+  // The four patterns add up to the risk score.
+  const other = getTypologyBadge(
+    transaction.risk_score == null
+      ? null
+      : Math.max(0, transaction.risk_score - transaction.smurfing_score
+          - transaction.structuring_score - transaction.layering_score),
+    transaction,
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -133,7 +127,7 @@ function DetailDrawer({ transaction, onClose }) {
         </div>
 
         {/* Typology Badges + Status */}
-        <div className="grid grid-cols-3 gap-2 mb-3">
+        <div className="grid grid-cols-4 gap-2 mb-3">
           <div className={`rounded-lg px-2 py-2 text-center text-[10px] font-semibold ${sm.classes}`}>
             <div className="opacity-70">SMURF</div>
             <div className="text-sm mt-0.5">{sm.label}</div>
@@ -146,10 +140,51 @@ function DetailDrawer({ transaction, onClose }) {
             <div className="opacity-70">LAYER</div>
             <div className="text-sm mt-0.5">{la.label}</div>
           </div>
+          <div className={`rounded-lg px-2 py-2 text-center text-[10px] font-semibold ${other.classes}`}>
+            <div className="opacity-70">OTHER</div>
+            <div className="text-sm mt-0.5">{other.label}</div>
+          </div>
         </div>
-        <div className={`rounded-lg px-3 py-2 text-center text-xs font-semibold mb-6 ${getStatusStyle(displayStatus)}`}>
-          {displayStatus}
+        <div className={`rounded-lg px-3 py-2 text-center text-xs font-semibold mb-6 ${getStatusStyle(transaction.status)}`}>
+          {STATUS_LABEL[transaction.status]}
+          {transaction.risk_score != null && ` · risk ${getRiskBadge(transaction).label}`}
         </div>
+
+        {transaction.risk_reasons?.length > 0 && (
+          <div className="mb-6">
+            <h3 className="text-xs font-medium text-gray-500 uppercase tracking-widest mb-3">
+              What raised the score
+            </h3>
+            <ul className="space-y-2">
+              {transaction.risk_reasons.map((r) => (
+                <li key={r.feature} className="flex justify-between gap-4 text-xs">
+                  <span className="text-gray-300">{r.label}</span>
+                  <span className="text-gray-500 font-mono whitespace-nowrap">
+                    {r.value === null
+                      ? ''
+                      : r.value.toLocaleString('en-US', { maximumFractionDigits: 2 })}
+                    <span className="text-red-400 ml-3">+{r.impact.toFixed(1)}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {transaction.rule_hits?.length > 0 && (
+          <div className="mb-6">
+            <h3 className="text-xs font-medium text-gray-500 uppercase tracking-widest mb-3">
+              Rules matched (for information)
+            </h3>
+            <div className="flex flex-wrap gap-2">
+              {transaction.rule_hits.map((r) => (
+                <span key={r} className="rounded bg-gray-800 border border-gray-700 px-2 py-1 text-xs text-gray-300">
+                  {r.replaceAll('_', ' ').toLowerCase()}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Sender */}
         <div className="mb-5">
@@ -201,6 +236,14 @@ function DetailDrawer({ transaction, onClose }) {
               <span className="text-gray-500 text-xs">Created</span>
               <span className="text-gray-400 text-xs">{formatDate(transaction.created_at)}</span>
             </div>
+            {transaction.reference && (
+              <div className="flex justify-between gap-4">
+                <span className="text-gray-500 text-xs">Reference (typed by the payer)</span>
+                <span className="text-gray-400 text-xs text-right break-words min-w-0">
+                  {transaction.reference}
+                </span>
+              </div>
+            )}
             <div className="flex justify-between">
               <span className="text-gray-500 text-xs">Reviewed By</span>
               <span className="text-gray-400 text-xs font-mono">
@@ -246,7 +289,7 @@ function TransactionsPage() {
       const data = await getTransactions(params);
       setTransactions(data.items);
       setTotal(data.total);
-    } catch (err) {
+    } catch {
       setError('Failed to load transactions. Please try again.');
     } finally {
       setLoading(false);
@@ -318,7 +361,9 @@ function TransactionsPage() {
             >
               <option value="">All Statuses</option>
               <option value="FLAGGED">Flagged</option>
-              <option value="SCORED">Scored</option>
+              <option value="SCORED">Clear</option>
+              <option value="PENDING">Pending</option>
+              <option value="HISTORY">History (context)</option>
             </select>
           </div>
 
@@ -368,12 +413,12 @@ function TransactionsPage() {
               steps stop at 12; arbitrary-value syntax is guaranteed to emit).
               Layout: 2 sender / 2 receiver / 2 amount / 1 risk / 1 type /
                       3 typology / 2 status / 2 date = 15. */}
-          <div className="grid grid-cols-[repeat(15,minmax(0,1fr))] gap-4 px-5 py-3 border-b border-gray-800">
+          <div className="grid grid-cols-[repeat(16,minmax(0,1fr))] gap-4 px-5 py-3 border-b border-gray-800">
             <div className="col-span-2 text-xs font-medium text-gray-500 uppercase tracking-widest">Sender</div>
             <div className="col-span-2 text-xs font-medium text-gray-500 uppercase tracking-widest">Receiver</div>
             <div className="col-span-2 text-xs font-medium text-gray-500 uppercase tracking-widest">Amount</div>
             <div className="col-span-1 text-xs font-medium text-gray-500 uppercase tracking-widest" title="Overall risk score">Risk %</div>
-            <div className="col-span-1 text-xs font-medium text-gray-500 uppercase tracking-widest">Type</div>
+            <div className="col-span-2 text-xs font-medium text-gray-500 uppercase tracking-widest">Type</div>
             <div className="col-span-1 text-xs font-medium text-gray-500 uppercase tracking-widest" title="Smurfing typology">Smurf</div>
             <div className="col-span-1 text-xs font-medium text-gray-500 uppercase tracking-widest" title="Structuring typology">Struct</div>
             <div className="col-span-1 text-xs font-medium text-gray-500 uppercase tracking-widest" title="Layering typology">Layer</div>
@@ -388,16 +433,15 @@ function TransactionsPage() {
             </div>
           ) : (
             transactions.map((txn) => {
-              const risk = getRiskBadge(txn.risk_score);
-              const sm = getTypologyBadge(txn.smurfing_score,    TYP_THRESHOLDS.smurfing);
-              const st = getTypologyBadge(txn.structuring_score, TYP_THRESHOLDS.structuring);
-              const la = getTypologyBadge(txn.layering_score,    TYP_THRESHOLDS.layering);
-              const displayStatus = getDisplayStatus(txn);
+              const risk = getRiskBadge(txn);
+              const sm = getTypologyBadge(txn.smurfing_score, txn);
+              const st = getTypologyBadge(txn.structuring_score, txn);
+              const la = getTypologyBadge(txn.layering_score, txn);
               return (
                 <div
                   key={txn.id}
                   onClick={() => setSelected(txn)}
-                  className="grid grid-cols-[repeat(15,minmax(0,1fr))] gap-4 px-5 py-4 border-b border-gray-800/50 hover:bg-gray-800/30 cursor-pointer transition-colors last:border-b-0"
+                  className="grid grid-cols-[repeat(16,minmax(0,1fr))] gap-4 px-5 py-4 border-b border-gray-800/50 hover:bg-gray-800/30 cursor-pointer transition-colors last:border-b-0"
                 >
                   {/* Sender */}
                   <div className="col-span-2 min-w-0">
@@ -424,7 +468,7 @@ function TransactionsPage() {
                     <span className={`text-xs font-semibold px-2 py-1 rounded-md ${risk.classes}`}>{risk.label}</span>
                   </div>
                   {/* Type */}
-                  <div className="col-span-1">
+                  <div className="col-span-2">
                     <span className={`text-xs font-medium ${getTypeStyle(txn.type)}`}>
                       {txn.type}
                     </span>
@@ -443,8 +487,8 @@ function TransactionsPage() {
                   </div>
                   {/* Status */}
                   <div className="col-span-2">
-                    <span className={`text-xs px-2 py-1 rounded-md font-medium ${getStatusStyle(displayStatus)}`}>
-                      {displayStatus}
+                    <span className={`text-xs px-2 py-1 rounded-md font-medium ${getStatusStyle(txn.status)}`}>
+                      {STATUS_LABEL[txn.status]}
                     </span>
                   </div>
                   {/* Date */}

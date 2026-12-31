@@ -1,0 +1,5 @@
+# Only to retrain: pip install -r requirements.txt -r training/requirements.txt
+# The GNN benchmark also needs: pip install torch
+numba>=0.61
+polars>=1.20
+scikit-learn>=1.5

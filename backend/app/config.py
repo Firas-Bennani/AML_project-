@@ -1,36 +1,42 @@
-# app/config.py
+"""Settings. Everything has a safe default so `docker compose up` works alone."""
 import os
+import secrets
+from pathlib import Path
 
-# Risk Scoring
-# FLAG_THRESHOLD: a transaction whose risk_score is >= this value is FLAGGED.
-# Configurable via the BACKEND_FLAG_THRESHOLD env var so ops can tune without
-# a code change. RISK_THRESHOLD is kept as an alias for backward compatibility.
-FLAG_THRESHOLD = float(os.getenv("BACKEND_FLAG_THRESHOLD", "0.5"))
-RISK_THRESHOLD = FLAG_THRESHOLD
-HIGH_AMOUNT = 50000  # Score contribution: +0.65
-MED_AMOUNT = 10000  # Score contribution: +0.40
-LOW_AMOUNT = 5000  # Score contribution: +0.20
+DATA_DIR = Path(os.getenv("DATA_DIR", "."))
+DATABASE_URL = os.getenv("DATABASE_URL") or f"sqlite:///{DATA_DIR / 'aml.db'}"
+SEED_DEMO = os.getenv("BACKEND_SEED_DEMO", "true").lower() == "true"
 
-SCORE_NOISE_MIN = -0.05  # Lower bound of random noise added to each score
-SCORE_NOISE_MAX = 0.10  # Upper bound of random noise added to each score
 
-# Alert Severity Thresholds
-SEVERITY_CRITICAL = 0.85  # risk_score >= this → CRITICAL
-SEVERITY_HIGH = 0.75  # risk_score >= this → HIGH
-# anything below HIGH → MEDIUM
+def _secret_key() -> str:
+    """Use SECRET_KEY if set, else create one and keep it next to the database.
 
-# Analyst Performance Red Flag
-RED_FLAG_DISMISSAL_RATE = 80  # % dismissal rate that triggers red flag
-RED_FLAG_MIN_TRANSACTIONS = 5  # minimum reviews before red flag can apply
+    A placeholder copied from .env.example must never sign real tokens.
+    """
+    value = os.getenv("SECRET_KEY", "")
+    if value and "replace" not in value:
+        if len(value) < 32:
+            raise RuntimeError("SECRET_KEY must have at least 32 characters")
+        return value
+    path = DATA_DIR / ".secret_key"
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(secrets.token_urlsafe(48))
+        path.chmod(0o600)
+    return path.read_text().strip()
 
-# Security
-MAX_LOGIN_ATTEMPTS = 5  # account locks after this many failures
-ACCESS_TOKEN_EXPIRE_MINUTES = 480  # JWT token lifetime in minutes
+
+SECRET_KEY = _secret_key()
 ALGORITHM = "HS256"
+ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("BACKEND_JWT_EXPIRE_MINUTES", "480"))
+MAX_LOGIN_ATTEMPTS = 5
 
-# Pagination
-DEFAULT_PAGE_SIZE = 20  # default number of items returned per page
-DEFAULT_PAGE_START = 0  # default offset (start from the beginning)
+# Analyst performance report
+RED_FLAG_DISMISSAL_RATE = 80
+RED_FLAG_MIN_TRANSACTIONS = 5
+SEVERITY_CRITICAL = 0.85
+SEVERITY_HIGH = 0.75
 
-# Reports
-ALL_TIME_START = "2000-01-01"  # used as "beginning of time" for all-time reports
+DEFAULT_PAGE_SIZE = 20
+DEFAULT_PAGE_START = 0
+ALL_TIME_START = "2000-01-01"

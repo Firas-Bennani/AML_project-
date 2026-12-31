@@ -185,7 +185,9 @@ def get_activity_summary(
     )
 
     total_transactions = (
-        db.query(Transaction).filter(Transaction.created_at >= since).count()
+        db.query(Transaction)
+        .filter(Transaction.created_at >= since, Transaction.status != TransactionStatus.HISTORY)
+        .count()
     )
     flagged_transactions = (
         db.query(Transaction)
@@ -195,10 +197,7 @@ def get_activity_summary(
         )
         .count()
     )
-    # Bug #4: "scored" reports the count of transactions that have any
-    # risk_score (i.e. the AI pipeline has touched them) — not just the
-    # SCORED status bucket. Otherwise FLAGGED rows didn't count as scored
-    # and the dashboard read 0 even when scoring was working.
+    # Every transaction the model has scored, flagged ones included.
     scored_transactions = (
         db.query(Transaction)
         .filter(
@@ -220,7 +219,6 @@ def get_activity_summary(
             )
         )
         .distinct()
-        .subquery()
     )
     reviewed_transactions = (
         db.query(Transaction)
@@ -273,7 +271,7 @@ def get_activity_summary(
     )
     failed_logins = (
         db.query(AuditLog)
-        .filter(AuditLog.timestamp >= since, AuditLog.action == "LOGIN_Failed")
+        .filter(AuditLog.timestamp >= since, AuditLog.action == "LOGIN_FAILED")
         .count()
     )
 
@@ -305,7 +303,7 @@ def get_activity_summary(
     }
 
 
-# ── SAR Reports tab (Bug #4) ─────────────────────────────────────────────────
+# ── Case-note drafts ──
 
 # Analysts also need read access to SARs from the Reports view, so this is
 # scoped to ADMIN/AUDITOR/ANALYST rather than ADMIN/AUDITOR-only.
@@ -396,6 +394,12 @@ def update_sar(
         old_status = (
             alert.sar_status.value if alert.sar_status is not None else None
         )
+        # A person must validate the draft before it can be marked as submitted.
+        allowed = {("DRAFT", "VALIDATED"), ("VALIDATED", "SUBMITTED"), ("VALIDATED", "DRAFT")}
+        if (old_status, new_status.value) not in allowed:
+            raise HTTPException(status_code=409, detail=f"Cannot go from {old_status} to {new_status.value}")
+        if new_status == SARStatus.VALIDATED and not alert.sar_en:
+            raise HTTPException(status_code=409, detail="The draft is not ready yet")
         alert.sar_status = new_status
         if new_status == SARStatus.SUBMITTED:
             alert.sar_submitted_at = datetime.now()

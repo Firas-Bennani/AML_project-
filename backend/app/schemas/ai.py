@@ -1,75 +1,67 @@
-"""
-backend/app/schemas/ai.py
-==========================
-Mirror of ai/schemas.py — keep in sync. Defines the wire types the backend
-uses to talk to the AI microservice.
-"""
+"""Mirror of ai/detector/schemas.py (tests/test_contract.py checks they match)."""
 from __future__ import annotations
 
-from typing import List, Optional
+from datetime import datetime
+from typing import Dict, List, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 
-class DetectTransaction(BaseModel):
+class Tx(BaseModel):
     id: str
+    timestamp: datetime
     sender_account: str
     receiver_account: str
     amount: float
-    currency: str = "USD"
-    type: str
-    timestamp_hour: Optional[int] = None
-    timestamp_dow: Optional[int] = None
+    currency: str
+    received_currency: Optional[str] = None
+    payment_method: Optional[str] = None
+    sender_country: Optional[str] = None
+    receiver_country: Optional[str] = None
+    reference: Optional[str] = None
 
 
-class DetectRequest(BaseModel):
-    transactions: List[DetectTransaction]
+class ScoreRequest(BaseModel):
+    transaction: Tx
+    history: List[Tx] = []
 
 
-class TypologyScores(BaseModel):
-    smurfing: float
-    structuring: float
-    layering: float
+class CaseRequest(BaseModel):
+    transaction: Tx
+    payments: List[Tx] = []
+    full_history: List[str] = []
 
 
-class TransactionScore(BaseModel):
+class Reason(BaseModel):
+    feature: str
+    label: str
+    value: Optional[float]
+    impact: float
+
+
+class ScoreResponse(BaseModel):
     transaction_id: str
     risk_score: float
-    typologies: TypologyScores
-
-
-class FlaggedAccount(BaseModel):
-    account_id: str
-    risk_score: float
-    dominant_typology: str
-    typologies: TypologyScores
-
-
-class DetectResponse(BaseModel):
-    scores: List[TransactionScore]
-    flagged_accounts: List[FlaggedAccount]
-    threshold_used: float
-
-
-class InvestigateRequest(BaseModel):
-    node_id: str
-    risk_score: float
-    typology_scores: TypologyScores
-
-
-class InvestigateResponse(BaseModel):
-    report_id: str
-    node_id: str
-    verdict: str
-    risk_level: str
-    sar_en: str
-    sar_fr: str
+    flagged: bool
+    threshold: float
+    typologies: Dict[str, float]
+    reasons: List[Reason]
     rule_hits: List[str]
-    evidence_refs: List[str]
-    status: str
+    model_version: str
 
 
-class HealthResponse(BaseModel):
-    status: str
-    model_loaded: bool
-    mock_external: bool
+class Fact(BaseModel):
+    id: str
+    en: str
+    fr: str
+
+
+class DraftResponse(BaseModel):
+    transaction_id: str
+    risk_score: float
+    recommendation: str
+    indicators: List[str]
+    facts: List[Fact]
+    draft_en: str
+    draft_fr: str
+    generator: str

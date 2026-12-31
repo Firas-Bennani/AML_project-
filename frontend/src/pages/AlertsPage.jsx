@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useAuthStore } from '../store/authStore';
 import { getAlerts, updateAlert } from '../api/alertsApi';
+import InvestigationPanel from '../components/InvestigationPanel';
+import { formatRisk } from '../utils/risk';
 
 // ── Helpers ───────────────────────────────────────────────────
 function getRiskColor(score) {
@@ -76,7 +78,7 @@ function AlertRow({ alert, canEdit, onUpdate }) {
       >
         {/* Risk Score */}
         <div className={`border rounded-lg px-3 py-1.5 text-center min-w-[64px] ${risk.bg}`}>
-          <p className={`text-sm font-bold ${risk.text}`}>{(alert.risk_score * 100).toFixed(0)}%</p>
+          <p className={`text-sm font-bold ${risk.text}`}>{formatRisk(alert.risk_score)}</p>
           <p className="text-gray-600 text-xs">risk</p>
         </div>
 
@@ -123,7 +125,9 @@ function AlertRow({ alert, canEdit, onUpdate }) {
                 </div>
                 <div className="flex justify-between items-start">
                   <span className="text-gray-500 text-xs">Risk Score</span>
-                  <span className={`text-xs font-semibold ${risk.text}`}>{alert.risk_score}</span>
+                  <span className={`text-xs font-semibold ${risk.text}`}>
+                    {formatRisk(alert.risk_score)}
+                  </span>
                 </div>
                 <div className="flex justify-between items-start">
                   <span className="text-gray-500 text-xs">Last Updated</span>
@@ -199,6 +203,7 @@ function AlertRow({ alert, canEdit, onUpdate }) {
               )}
             </div>
           </div>
+          <InvestigationPanel alertId={alert.id} canRun={canEdit} />
         </div>
       )}
     </div>
@@ -235,7 +240,7 @@ function AlertsPage() {
       const data = await getAlerts(params);
       setAlerts(data.items);
       setTotal(data.total);
-    } catch (err) {
+    } catch {
       setError('Failed to load alerts. Please try again.');
     } finally {
       setLoading(false);

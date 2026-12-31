@@ -1,19 +1,6 @@
-# Keep build context small. service.py never reads data/ — only train.py does.
-data/
-__pycache__/
-*.pyc
-*.pyo
-*.log
-*.db
-*.sqlite*
-.env
-.env.*
-.git
-.gitignore
-.venv/
-venv/
-.pytest_cache/
-*.ipynb
-.ipynb_checkpoints/
-output/
-sar_reports/
+data
+legacy
+training
+tests
+__pycache__
+evals/results
